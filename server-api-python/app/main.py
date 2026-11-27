@@ -1,66 +1,111 @@
-from fastapi import FastAPI
+"""Application factory, lifespan and HTTP middleware."""
+
+from __future__ import annotations
+
+import time
+import uuid
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+
+import structlog
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from fastapi.responses import JSONResponse
 
-app = FastAPI(
-    title="Restaurant RAG Recommender API",
-    description="Starter FastAPI backend for location-aware restaurant recommendations.",
-    version="0.1.0",
-)
+from app.api.v1.router import router as api_v1_router
+from app.container import Container, build_container
+from app.core.config import Settings, get_settings
+from app.core.errors import register_error_handlers
+from app.core.logging import configure_logging
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+log = structlog.get_logger(__name__)
 
 
-class RecommendationRequest(BaseModel):
-    query: str = Field(..., min_length=1, examples=["spicy momos"])
-    location: str = Field(..., min_length=1, examples=["Sector V, Kolkata"])
-    lat: float | None = Field(default=None, examples=[22.5726])
-    lng: float | None = Field(default=None, examples=[88.4344])
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    container: Container = app.state.container
+    settings: Settings = app.state.settings
 
+    if settings.preload_embedding_model:
+        try:
+            await container.embedder.preload()
+        except Exception:
+            # A cold-start model failure must not take the whole API down;
+            # the next request retries the load.
+            log.exception("embedding.preload_failed")
 
-class RestaurantItem(BaseModel):
-    name: str
-    rating: float | None = None
-    platform: str = "Web"
-    highlight: str
-    redirect_url: str
-
-
-class RecommendationResponse(BaseModel):
-    summary: str
-    restaurants: list[RestaurantItem]
-
-
-@app.get("/")
-async def root() -> dict[str, str]:
-    return {"message": "Restaurant RAG Recommender API is running"}
-
-
-@app.get("/health")
-async def health_check() -> dict[str, str]:
-    return {"status": "ok"}
-
-
-@app.post("/api/recommend", response_model=RecommendationResponse)
-async def recommend_restaurants(payload: RecommendationRequest) -> RecommendationResponse:
-    return RecommendationResponse(
-        summary=(
-            f"Starter placeholder for '{payload.query}' near {payload.location}. "
-            "Connect your RAG pipeline in app/services/."
-        ),
-        restaurants=[
-            RestaurantItem(
-                name="Sample Spot",
-                rating=4.3,
-                platform="Zomato",
-                highlight="Placeholder item until web search and RAG retrieval are connected.",
-                redirect_url="https://www.zomato.com/",
-            )
-        ],
+    log.info(
+        "app.started",
+        version=settings.app_version,
+        environment=settings.environment,
+        embedding_loaded=container.embedder.is_loaded,
     )
+    try:
+        yield
+    finally:
+        await container.aclose()
+        log.info("app.stopped")
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    resolved = settings or get_settings()
+    configure_logging(level=resolved.log_level, json_logs=resolved.json_logs)
+
+    app = FastAPI(
+        title=resolved.app_name,
+        version=resolved.app_version,
+        lifespan=lifespan,
+    )
+    app.state.settings = resolved
+    app.state.container = build_container(resolved)
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=resolved.cors_origin_list,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["*"],
+    )
+
+    @app.middleware("http")
+    async def request_context(
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        request_id = request.headers.get("x-request-id") or uuid.uuid4().hex
+        request.state.request_id = request_id
+        structlog.contextvars.clear_contextvars()
+        structlog.contextvars.bind_contextvars(
+            request_id=request_id,
+            method=request.method,
+            path=request.url.path,
+        )
+        started = time.perf_counter()
+        try:
+            response = await call_next(request)
+        except Exception:
+            log.exception("request.crashed")
+            raise
+        duration_ms = round((time.perf_counter() - started) * 1000, 1)
+        response.headers["X-Request-ID"] = request_id
+        log.info("request.completed", status=response.status_code, duration_ms=duration_ms)
+        return response
+
+    register_error_handlers(app)
+    app.include_router(api_v1_router, prefix="/api/v1")
+
+    @app.get("/", include_in_schema=False)
+    async def root() -> JSONResponse:
+        return JSONResponse(
+            {
+                "name": resolved.app_name,
+                "version": resolved.app_version,
+                "docs": "/docs",
+                "health": "/api/v1/health",
+            }
+        )
+
+    return app
+
+
+app = create_app()
