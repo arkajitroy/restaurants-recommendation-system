@@ -1,0 +1,20 @@
+{
+  "summary": "These Salt Lake cafes are the best fit for quiet coffee and wifi.",
+  "results": [
+    {
+      "source_index": 0,
+      "name": "Blue Tokai Coffee Roasters",
+      "reason": "Reviewers highlight quiet seating, filter coffee and fast wifi."
+    },
+    {
+      "source_index": 2,
+      "name": "Cafe Example",
+      "reason": "A work-friendly cafe with strong coffee and reliable wifi."
+    },
+    {
+      "source_index": 1,
+      "name": "Third Wave Coffee",
+      "reason": "Calm seating and good espresso make it a solid work spot."
+    }
+  ]
+}

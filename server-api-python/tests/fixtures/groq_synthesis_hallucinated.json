@@ -1,0 +1,10 @@
+{
+  "summary": "A hallucinated pick that must be rejected.",
+  "results": [
+    {
+      "source_index": 0,
+      "name": "Fake Bistro",
+      "reason": "This restaurant is not in the context."
+    }
+  ]
+}

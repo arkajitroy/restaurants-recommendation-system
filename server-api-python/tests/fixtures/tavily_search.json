@@ -1,0 +1,21 @@
+{
+  "query": "best cafes in Salt Lake, Kolkata",
+  "results": [
+    {
+      "title": "Best cafes in Salt Lake, Kolkata - Zomato",
+      "url": "https://www.zomato.com/kolkata/blue-tokai-coffee-roasters-salt-lake",
+      "content": "Blue Tokai Coffee Roasters is a quiet cafe in Salt Lake known for filter coffee and fast wifi. Third Wave Coffee offers calm seating and good espresso. Ratings 4.4 and 4.2.",
+      "score": 0.91
+    },
+    {
+      "title": "Cafes in Salt Lake - Swiggy",
+      "url": "https://www.swiggy.com/kolkata/cafe-example-sector-v",
+      "content": "Cafe Example in Sector V is a work-friendly cafe with strong coffee and reliable wifi. Rating 4.3. Also listed: Brew House, a budget cafe with outdoor seating.",
+      "score": 0.84
+    }
+  ],
+  "images": [],
+  "response_time": 0.42,
+  "answer": null,
+  "usage": { "credits": 1 }
+}

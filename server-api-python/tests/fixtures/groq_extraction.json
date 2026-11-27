@@ -1,0 +1,36 @@
+{
+  "restaurants": [
+    {
+      "source_index": 0,
+      "name": "Blue Tokai Coffee Roasters",
+      "rating": 4.4,
+      "cuisines": ["cafe", "coffee"],
+      "price_band": 3,
+      "summary": "A quiet Salt Lake cafe known for filter coffee and fast wifi."
+    },
+    {
+      "source_index": 0,
+      "name": "Third Wave Coffee",
+      "rating": 4.2,
+      "cuisines": ["cafe", "coffee"],
+      "price_band": 3,
+      "summary": "Offers calm seating and good espresso."
+    },
+    {
+      "source_index": 1,
+      "name": "Cafe Example",
+      "rating": 4.3,
+      "cuisines": ["cafe"],
+      "price_band": 2,
+      "summary": "Work-friendly cafe with strong coffee and reliable wifi."
+    },
+    {
+      "source_index": 1,
+      "name": "Brew House",
+      "rating": 4.0,
+      "cuisines": ["cafe"],
+      "price_band": 2,
+      "summary": "Budget cafe with outdoor seating."
+    }
+  ]
+}
