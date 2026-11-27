@@ -1,0 +1,25 @@
+# Local hooks only: they use the same uv environment as CI, so there is no
+# second toolchain to keep in sync.
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: bash -c "cd server-api-python && uv run ruff check --fix ."
+        language: system
+        pass_filenames: false
+        types: [python]
+
+      - id: ruff-format
+        name: ruff format
+        entry: bash -c "cd server-api-python && uv run ruff format ."
+        language: system
+        pass_filenames: false
+        types: [python]
+
+      - id: mypy
+        name: mypy
+        entry: bash -c "cd server-api-python && uv run mypy app"
+        language: system
+        pass_filenames: false
+        types: [python]
