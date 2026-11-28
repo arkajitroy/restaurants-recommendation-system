@@ -206,8 +206,19 @@ class IngestionService:
     ) -> list[VectorRecord]:
         fetched_at = int(time.time())
         records: list[VectorRecord] = []
+        chunk_counts: dict[tuple[str, str], int] = {}
+        seen_names: set[tuple[str, str]] = set()
         for item in extracted:
             snippet = snippets[item.source_index]
+            dedupe_key = (snippet.url, normalize_name(item.name))
+            if dedupe_key in seen_names:
+                continue
+            seen_names.add(dedupe_key)
+
+            url_key = (snippet.platform, snippet.url)
+            chunk_index = chunk_counts.get(url_key, 0)
+            chunk_counts[url_key] = chunk_index + 1
+
             text = clean_snippet(
                 f"{item.name}. {item.summary} "
                 f"Cuisines: {', '.join(item.cuisines) or 'unknown'}. "
@@ -232,7 +243,7 @@ class IngestionService:
 
             records.append(
                 VectorRecord(
-                    id=stable_chunk_id(snippet.platform, snippet.url, 0),
+                    id=stable_chunk_id(snippet.platform, snippet.url, chunk_index),
                     values=[],
                     metadata=metadata,
                 )

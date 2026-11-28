@@ -149,3 +149,67 @@ async def test_ingestion_skips_search_when_budget_exhausted(
 
     assert upserted == 0
     assert search.calls == 0
+
+
+async def test_ingestion_assigns_distinct_chunk_ids_per_url(
+    test_settings: Settings,
+    fake_embedder: FakeEmbedder,
+    memory_store: InMemoryVectorStore,
+    budget_guard: BudgetGuard,
+) -> None:
+    search = StaticSearchProvider(
+        [
+            make_search_result(
+                title="Cafes in Salt Lake - Zomato",
+                url=URL,
+                content="Cafe Example and Blue Tokai are both great cafes in Salt Lake.",
+            )
+        ]
+    )
+    extraction = {
+        "restaurants": [
+            {
+                "source_index": 0,
+                "name": "Cafe Example",
+                "rating": 4.3,
+                "cuisines": ["cafe"],
+                "price_band": 2,
+                "summary": "Great cafe.",
+            },
+            {
+                "source_index": 0,
+                "name": "Blue Tokai",
+                "rating": 4.5,
+                "cuisines": ["coffee"],
+                "price_band": 3,
+                "summary": "Specialty coffee.",
+            },
+            {
+                "source_index": 0,
+                "name": "Cafe Example",
+                "rating": 4.3,
+                "cuisines": ["cafe"],
+                "price_band": 2,
+                "summary": "Duplicate extraction of Cafe Example.",
+            },
+        ]
+    }
+    llm = ScriptedLLMClient([json.dumps(extraction)])
+    service = IngestionService(
+        test_settings,
+        search=search,
+        llm=llm,
+        embedder=fake_embedder,
+        vector_store=memory_store,
+        budget_guard=budget_guard,
+    )
+
+    upserted = await service.ingest(
+        area=normalize_location("Salt Lake, Kolkata"),
+        filters=_filters(),
+    )
+
+    assert upserted == 2
+    assert len(memory_store.records) == 2
+    names = {record.metadata["restaurant_name"] for record in memory_store.records.values()}
+    assert names == {"Cafe Example", "Blue Tokai"}
