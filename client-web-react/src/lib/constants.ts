@@ -29,7 +29,10 @@ export const DEFAULT_LOCATION = SUGGESTED_LOCATIONS[0];
 
 export const STORAGE_KEYS = {
   location: "dinescout.last_location.v1",
+  recentSearches: "dinescout.recent_searches.v1",
 } as const;
+
+export const MAX_RECENT_SEARCHES = 5;
 
 export const RESULT_LIMIT_OPTIONS = [3, 5, 8] as const;
 export const DEFAULT_RESULT_LIMIT = 5;

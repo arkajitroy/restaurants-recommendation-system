@@ -8,9 +8,10 @@ describe("App search flow", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     window.localStorage.clear();
+    window.history.replaceState(null, "", "/");
   });
 
-  it("submits query with active filter chip and renders grounded cards", async () => {
+  it("submits query with active filter chip, updates URL, and saves recent search", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       new Response(
         JSON.stringify({
@@ -55,5 +56,9 @@ describe("App search flow", () => {
     const sentBody = JSON.parse(String(init?.body)) as { query: string };
     expect(sentBody.query).toBe("quiet cafe with wifi, budget-friendly");
     expect(screen.getByText("Cached")).toBeInTheDocument();
+    expect(window.location.search).toContain("q=quiet+cafe+with+wifi");
+    expect(window.localStorage.getItem("dinescout.recent_searches.v1")).toContain(
+      "quiet cafe with wifi",
+    );
   });
 });

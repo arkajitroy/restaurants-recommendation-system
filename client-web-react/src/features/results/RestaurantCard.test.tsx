@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import { RestaurantCard } from "./RestaurantCard";
 
 describe("RestaurantCard", () => {
@@ -52,5 +52,34 @@ describe("RestaurantCard", () => {
 
     expect(screen.getByText("New")).toBeInTheDocument();
     expect(screen.getByText("Swiggy")).toBeInTheDocument();
+  });
+
+  it("copies restaurant name and link to clipboard", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+
+    render(
+      <RestaurantCard
+        rank={1}
+        restaurant={{
+          name: "Cafe Example",
+          platform: "zomato",
+          rating: 4.3,
+          cuisines: ["cafe"],
+          reason: "Calm seating.",
+          redirect_url: "https://www.zomato.com/kolkata/cafe-example",
+          last_updated: "2026-11-20",
+        }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /copy cafe example link/i }));
+
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith(
+        "Cafe Example — https://www.zomato.com/kolkata/cafe-example",
+      );
+    });
+    expect(screen.getByText("Copied")).toBeInTheDocument();
   });
 });

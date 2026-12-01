@@ -1,4 +1,4 @@
-import { Utensils } from "lucide-react";
+import { History, Utensils } from "lucide-react";
 import { useMemo, useState } from "react";
 import { ErrorState } from "./components/ui/ErrorState";
 import { LocationPicker } from "./features/location/LocationPicker";
@@ -10,30 +10,73 @@ import { useRecommend } from "./features/search/useRecommend";
 import { useLocalStorage } from "./hooks/useLocalStorage";
 import {
   DEFAULT_LOCATION,
-  DEFAULT_RESULT_LIMIT,
   EXAMPLE_QUERIES,
   MAX_QUERY_LENGTH,
+  MAX_RECENT_SEARCHES,
   QUICK_FILTERS,
   STORAGE_KEYS,
 } from "./lib/constants";
+import { parseSearchParams, syncSearchParams } from "./lib/urlState";
 import { buildEffectiveQuery } from "./lib/utils";
 import type { LocationInput, RecommendRequest } from "./features/search/recommend-schema";
 
+interface RecentSearch {
+  query: string;
+  locationLabel: string;
+  filters: string[];
+}
+
+function getFilterFragments(filterIds: string[]): string[] {
+  return QUICK_FILTERS.filter((filter) => filterIds.includes(filter.id)).map(
+    (filter) => filter.queryFragment,
+  );
+}
+
 export function App() {
-  const [location, setLocation] = useLocalStorage<LocationInput>(
+  const [initialUrlState] = useState(() =>
+    typeof window !== "undefined"
+      ? parseSearchParams(window.location.search)
+      : { query: "", area: null, filters: [], limit: 5 },
+  );
+
+  const [storedLocation, setStoredLocation] = useLocalStorage<LocationInput>(
     STORAGE_KEYS.location,
     DEFAULT_LOCATION,
   );
-  const [query, setQuery] = useState("");
-  const [selectedFilters, setSelectedFilters] = useState<string[]>([]);
-  const [limit, setLimit] = useState<number>(DEFAULT_RESULT_LIMIT);
-  const [submittedRequest, setSubmittedRequest] = useState<RecommendRequest | null>(null);
+  const [recentSearches, setRecentSearches] = useLocalStorage<RecentSearch[]>(
+    STORAGE_KEYS.recentSearches,
+    [],
+  );
+
+  const [location, setLocationState] = useState<LocationInput>(() =>
+    initialUrlState.area ? { label: initialUrlState.area, lat: null, lng: null } : storedLocation,
+  );
+  const [query, setQuery] = useState(initialUrlState.query);
+  const [selectedFilters, setSelectedFilters] = useState<string[]>(initialUrlState.filters);
+  const [limit, setLimit] = useState<number>(initialUrlState.limit);
+  const [submittedRequest, setSubmittedRequest] = useState<RecommendRequest | null>(() => {
+    const initialFragments = getFilterFragments(initialUrlState.filters);
+    const effective = buildEffectiveQuery(initialUrlState.query, initialFragments).slice(
+      0,
+      MAX_QUERY_LENGTH,
+    );
+    const areaLabel = (initialUrlState.area ?? storedLocation.label).trim();
+    if (!effective || !areaLabel) {
+      return null;
+    }
+    return {
+      query: effective,
+      location: {
+        label: areaLabel,
+        lat: initialUrlState.area ? null : (storedLocation.lat ?? null),
+        lng: initialUrlState.area ? null : (storedLocation.lng ?? null),
+      },
+      limit: initialUrlState.limit,
+    };
+  });
 
   const activeFilterFragments = useMemo(
-    () =>
-      QUICK_FILTERS.filter((filter) => selectedFilters.includes(filter.id)).map(
-        (filter) => filter.queryFragment,
-      ),
+    () => getFilterFragments(selectedFilters),
     [selectedFilters],
   );
 
@@ -46,21 +89,62 @@ export function App() {
 
   const { data, error, isFetching, refetch } = useRecommend(submittedRequest);
 
-  function triggerSearch(overrideQuery?: string) {
-    const baseQuery = overrideQuery ?? query;
-    const nextEffective = buildEffectiveQuery(baseQuery, activeFilterFragments).slice(
+  function handleLocationChange(next: LocationInput) {
+    setLocationState(next);
+    setStoredLocation(next);
+  }
+
+  function recordRecentSearch(entry: RecentSearch) {
+    const key = `${entry.query.toLowerCase()}|${entry.locationLabel.toLowerCase()}|${entry.filters.join(",")}`;
+    setRecentSearches((prev) => {
+      const filtered = prev.filter(
+        (item) =>
+          `${item.query.toLowerCase()}|${item.locationLabel.toLowerCase()}|${item.filters.join(",")}` !==
+          key,
+      );
+      return [entry, ...filtered].slice(0, MAX_RECENT_SEARCHES);
+    });
+  }
+
+  function triggerSearch(override?: {
+    query?: string;
+    location?: LocationInput;
+    filters?: string[];
+  }) {
+    const nextRawQuery = override?.query ?? query;
+    const nextFilters = override?.filters ?? selectedFilters;
+    const nextLocation = override?.location ?? location;
+    const nextEffective = buildEffectiveQuery(nextRawQuery, getFilterFragments(nextFilters)).slice(
       0,
       MAX_QUERY_LENGTH,
     );
-    if (!nextEffective.trim() || !location.label.trim()) {
+
+    if (!nextEffective.trim() || !nextLocation.label.trim()) {
       return;
     }
+
+    const trimmedArea = nextLocation.label.trim();
+    syncSearchParams({
+      query: nextRawQuery,
+      area: trimmedArea,
+      filters: nextFilters,
+      limit,
+    });
+
+    if (nextRawQuery.trim()) {
+      recordRecentSearch({
+        query: nextRawQuery.trim(),
+        locationLabel: trimmedArea,
+        filters: nextFilters,
+      });
+    }
+
     setSubmittedRequest({
       query: nextEffective,
       location: {
-        label: location.label.trim(),
-        lat: location.lat ?? null,
-        lng: location.lng ?? null,
+        label: trimmedArea,
+        lat: nextLocation.lat ?? null,
+        lng: nextLocation.lng ?? null,
       },
       limit,
     });
@@ -74,21 +158,25 @@ export function App() {
 
   function handleExampleClick(example: string) {
     setQuery(example);
-    triggerSearch(example);
+    triggerSearch({ query: example });
+  }
+
+  function handleRecentClick(recent: RecentSearch) {
+    const nextLocation: LocationInput = { label: recent.locationLabel, lat: null, lng: null };
+    setQuery(recent.query);
+    setSelectedFilters(recent.filters);
+    handleLocationChange(nextLocation);
+    triggerSearch({
+      query: recent.query,
+      location: nextLocation,
+      filters: recent.filters,
+    });
   }
 
   function handleResetFilters() {
     setSelectedFilters([]);
     if (query.trim()) {
-      setSubmittedRequest({
-        query: query.trim().slice(0, MAX_QUERY_LENGTH),
-        location: {
-          label: location.label.trim(),
-          lat: location.lat ?? null,
-          lng: location.lng ?? null,
-        },
-        limit,
-      });
+      triggerSearch({ filters: [] });
     }
   }
 
@@ -108,7 +196,7 @@ export function App() {
             </div>
           </div>
 
-          <LocationPicker value={location} onChange={setLocation} />
+          <LocationPicker value={location} onChange={handleLocationChange} />
         </div>
       </header>
 
@@ -150,27 +238,61 @@ export function App() {
             <ErrorState error={error} onRetry={() => void refetch()} />
           ) : data && submittedRequest ? (
             <ResultsList
+              key={data.meta.request_id}
               data={data}
               query={submittedRequest.query}
               locationLabel={submittedRequest.location.label}
               onResetFilters={selectedFilters.length > 0 ? handleResetFilters : undefined}
             />
           ) : (
-            <div className="mx-auto mt-4 max-w-2xl rounded-2xl border border-zinc-200/80 bg-white p-6 text-center shadow-2xs">
-              <p className="text-xs font-medium uppercase tracking-wider text-zinc-400">
-                Try a search
-              </p>
-              <div className="mt-3 flex flex-wrap justify-center gap-2">
-                {EXAMPLE_QUERIES.map((example) => (
-                  <button
-                    key={example}
-                    type="button"
-                    onClick={() => handleExampleClick(example)}
-                    className="rounded-full border border-zinc-200 bg-zinc-50/70 px-3.5 py-1.5 text-xs text-zinc-700 transition-colors hover:border-zinc-300 hover:bg-zinc-100 cursor-pointer"
-                  >
-                    {example}
-                  </button>
-                ))}
+            <div className="mx-auto mt-4 max-w-2xl space-y-4">
+              {recentSearches.length > 0 ? (
+                <div className="rounded-2xl border border-zinc-200/80 bg-white p-5 shadow-2xs">
+                  <div className="flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-zinc-400">
+                      <History className="h-3.5 w-3.5" aria-hidden="true" />
+                      Recent searches
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setRecentSearches([])}
+                      className="text-xs text-zinc-400 hover:text-zinc-700 cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {recentSearches.map((recent) => (
+                      <button
+                        key={`${recent.query}-${recent.locationLabel}-${recent.filters.join(",")}`}
+                        type="button"
+                        onClick={() => handleRecentClick(recent)}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-50/70 px-3.5 py-1.5 text-xs text-zinc-700 transition-colors hover:border-zinc-300 hover:bg-zinc-100 cursor-pointer"
+                      >
+                        <span className="font-medium text-zinc-800">{recent.query}</span>
+                        <span className="text-zinc-400">· {recent.locationLabel}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="rounded-2xl border border-zinc-200/80 bg-white p-6 text-center shadow-2xs">
+                <p className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+                  Try a search
+                </p>
+                <div className="mt-3 flex flex-wrap justify-center gap-2">
+                  {EXAMPLE_QUERIES.map((example) => (
+                    <button
+                      key={example}
+                      type="button"
+                      onClick={() => handleExampleClick(example)}
+                      className="rounded-full border border-zinc-200 bg-zinc-50/70 px-3.5 py-1.5 text-xs text-zinc-700 transition-colors hover:border-zinc-300 hover:bg-zinc-100 cursor-pointer"
+                    >
+                      {example}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           )}
