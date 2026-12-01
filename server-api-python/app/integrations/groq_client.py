@@ -58,6 +58,10 @@ class GroqLLMClient(LLMClient):
         }
         if max_tokens is not None:
             kwargs["max_tokens"] = max_tokens
+        if "gpt-oss" in model:
+            kwargs["reasoning_effort"] = "low"
+            if max_tokens is not None:
+                kwargs["max_tokens"] = max(max_tokens, 4096)
 
         for attempt in range(self._max_retries + 1):
             try:
