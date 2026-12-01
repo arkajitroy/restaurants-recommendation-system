@@ -327,3 +327,43 @@ async def test_recommend_validates_query_length(test_settings: Settings, query: 
             json={"query": query, "location": {"label": "Kolkata"}},
         )
     assert response.status_code == 422
+
+
+async def test_recommend_isolates_areas_within_same_city(test_settings: Settings) -> None:
+    tavily = TavilySearchProvider("test-key", timeout_seconds=5)
+    groq = GroqLLMClient("test-key", timeout_seconds=5, max_retries=0)
+    store = InMemoryVectorStore()
+    service = _build_service(test_settings, tavily=tavily, groq=groq, store=store)
+
+    app = create_app(test_settings)
+    app.dependency_overrides[get_recommendation_service] = lambda: service
+    handler, _ = _groq_handler([load_fixture("groq_synthesis.json")])
+
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            tavily_route = router.post(TAVILY_URL).mock(
+                return_value=httpx.Response(200, json=load_fixture("tavily_search.json"))
+            )
+            router.post(GROQ_URL).mock(side_effect=handler)
+
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                salt_lake = await client.post("/api/v1/recommend", json=PAYLOAD)
+                park_street = await client.post(
+                    "/api/v1/recommend",
+                    json={
+                        "query": "quiet cafe with good coffee and wifi",
+                        "location": {"label": "Park Street, Kolkata"},
+                        "limit": 5,
+                    },
+                )
+    finally:
+        app.dependency_overrides.clear()
+        await tavily.aclose()
+        await groq.aclose()
+
+    assert salt_lake.status_code == 200
+    assert park_street.status_code == 200
+    assert salt_lake.json()["meta"]["cache"] == "miss"
+    assert park_street.json()["meta"]["cache"] == "miss"
+    assert tavily_route.call_count == 2

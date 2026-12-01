@@ -61,4 +61,75 @@ describe("App search flow", () => {
       "quiet cafe with wifi",
     );
   });
+
+  it("re-searches automatically when location is changed after a search", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            summary: "Salt Lake picks.",
+            results: [
+              {
+                name: "Blue Tokai",
+                platform: "zomato",
+                rating: 4.4,
+                cuisines: ["cafe"],
+                reason: "Quiet cafe.",
+                redirect_url: "https://www.zomato.com/kolkata/blue-tokai",
+                last_updated: "2026-11-20",
+              },
+            ],
+            meta: { cache: "hit", request_id: "req-1" },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            summary: "Indiranagar picks.",
+            results: [
+              {
+                name: "Third Wave Coffee",
+                platform: "zomato",
+                rating: 4.5,
+                cuisines: ["coffee"],
+                reason: "Great coffee in Indiranagar.",
+                redirect_url: "https://www.zomato.com/bangalore/third-wave",
+                last_updated: "2026-11-28",
+              },
+            ],
+            meta: { cache: "miss", request_id: "req-2" },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+
+    const user = userEvent.setup();
+    render(
+      <AppProviders>
+        <App />
+      </AppProviders>,
+    );
+
+    await user.type(screen.getByLabelText(/search restaurants by craving/i), "good coffee");
+    await user.click(screen.getByRole("button", { name: /find spots/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Blue Tokai")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: /location: salt lake, kolkata/i }));
+    await user.click(screen.getByRole("button", { name: "Indiranagar, Bengaluru" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Third Wave Coffee")).toBeInTheDocument();
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [, secondInit] = fetchMock.mock.calls[1];
+    const secondBody = JSON.parse(String(secondInit?.body)) as { location: { label: string } };
+    expect(secondBody.location.label).toBe("Indiranagar, Bengaluru");
+  });
 });

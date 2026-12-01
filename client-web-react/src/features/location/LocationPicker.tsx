@@ -44,7 +44,12 @@ export function LocationPicker({ value, onChange }: LocationPickerProps) {
     if (!trimmed) {
       return;
     }
-    onChange({ label: trimmed, lat: null, lng: null });
+    const sameLabel = trimmed.toLowerCase() === value.label.trim().toLowerCase();
+    onChange({
+      label: trimmed,
+      lat: sameLabel ? (value.lat ?? null) : null,
+      lng: sameLabel ? (value.lng ?? null) : null,
+    });
     clearError();
     setIsOpen(false);
   }
@@ -66,11 +71,13 @@ export function LocationPicker({ value, onChange }: LocationPickerProps) {
   function handleUseGeolocation() {
     locate((coords) => {
       const nextLabel = draftLabel.trim() || value.label || "Near me";
+      setDraftLabel(nextLabel);
       onChange({
         label: nextLabel,
         lat: coords.lat,
         lng: coords.lng,
       });
+      setIsOpen(false);
     });
   }
 
@@ -112,7 +119,7 @@ export function LocationPicker({ value, onChange }: LocationPickerProps) {
         <div
           role="dialog"
           aria-label="Choose location"
-          className="absolute right-0 z-30 mt-2 w-80 rounded-2xl border border-zinc-200 bg-white p-4 shadow-lg sm:w-96"
+          className="absolute right-0 z-30 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-zinc-200 bg-white p-4 shadow-lg sm:w-96"
         >
           <div className="space-y-3">
             <div>

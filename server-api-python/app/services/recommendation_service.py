@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Literal
 
 import structlog
@@ -66,10 +67,17 @@ class RecommendationService:
                 log.info("recommend.cache_miss", city=area.city_slug, area=area.area_slug)
                 ingested = await self._ingestion.ingest(area=area, filters=filters)
                 if ingested:
-                    matches = await self._query_store(query_vector, area)
-                    good = [
-                        match for match in matches if match.score >= self._settings.min_similarity
-                    ]
+                    for delay in (0.0, 0.8, 1.2):
+                        if delay > 0:
+                            await asyncio.sleep(delay)
+                        matches = await self._query_store(query_vector, area)
+                        good = [
+                            match
+                            for match in matches
+                            if match.score >= self._settings.min_similarity
+                        ]
+                        if good:
+                            break
             else:
                 log.warning("recommend.budget_exhausted", city=area.city_slug)
 
@@ -108,10 +116,12 @@ class RecommendationService:
         query_vector: list[float],
         area: NormalizedLocation,
     ) -> list[VectorMatch]:
-        metadata_filter = {
+        metadata_filter: dict[str, object] = {
             "city_slug": {"$eq": area.city_slug},
             "fetched_at": {"$gte": self._settings.freshness_cutoff()},
         }
+        if area.area_slug != area.city_slug:
+            metadata_filter["area_slug"] = {"$eq": area.area_slug}
         return await self._vector_store.query(
             vector=query_vector,
             top_k=self._settings.retrieval_top_k,

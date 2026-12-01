@@ -92,6 +92,9 @@ export function App() {
   function handleLocationChange(next: LocationInput) {
     setLocationState(next);
     setStoredLocation(next);
+    if (submittedRequest !== null || query.trim().length > 0) {
+      triggerSearch({ location: next });
+    }
   }
 
   function recordRecentSearch(entry: RecentSearch) {
@@ -165,7 +168,8 @@ export function App() {
     const nextLocation: LocationInput = { label: recent.locationLabel, lat: null, lng: null };
     setQuery(recent.query);
     setSelectedFilters(recent.filters);
-    handleLocationChange(nextLocation);
+    setLocationState(nextLocation);
+    setStoredLocation(nextLocation);
     triggerSearch({
       query: recent.query,
       location: nextLocation,
